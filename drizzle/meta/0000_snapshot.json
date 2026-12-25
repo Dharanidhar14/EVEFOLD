@@ -1,0 +1,394 @@
+{
+  "id": "8b047e79-2681-4e56-9510-19f07c261f35",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.collections": {
+      "name": "collections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "public_slug": {
+          "name": "public_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_token_hash": {
+          "name": "owner_token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepting_gifts": {
+          "name": "accepting_gifts",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "unlock_at": {
+          "name": "unlock_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'2026-12-31T18:30:00.000Z'::timestamptz"
+        },
+        "terrain_seed": {
+          "name": "terrain_seed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_gifts": {
+          "name": "max_gifts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 250
+        },
+        "gift_count": {
+          "name": "gift_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "collections_public_slug_unique": {
+          "name": "collections_public_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_slug"
+          ]
+        },
+        "collections_owner_token_hash_unique": {
+          "name": "collections_owner_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "owner_token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "collections_public_slug_check": {
+          "name": "collections_public_slug_check",
+          "value": "\"collections\".\"public_slug\" ~ '^[A-Za-z0-9_-]{22}$'"
+        },
+        "collections_owner_token_hash_check": {
+          "name": "collections_owner_token_hash_check",
+          "value": "octet_length(\"collections\".\"owner_token_hash\") = 32"
+        },
+        "collections_title_check": {
+          "name": "collections_title_check",
+          "value": "char_length(\"collections\".\"title\") BETWEEN 1 AND 240"
+        },
+        "collections_max_gifts_check": {
+          "name": "collections_max_gifts_check",
+          "value": "\"collections\".\"max_gifts\" BETWEEN 1 AND 500"
+        },
+        "collections_gift_count_check": {
+          "name": "collections_gift_count_check",
+          "value": "\"collections\".\"gift_count\" >= 0 AND \"collections\".\"gift_count\" <= \"collections\".\"max_gifts\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gift_wishes": {
+      "name": "gift_wishes",
+      "schema": "",
+      "columns": {
+        "gift_id": {
+          "name": "gift_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "collection_id": {
+          "name": "collection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wish_text": {
+          "name": "wish_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "gift_wishes_gift_id_collection_id_gifts_fk": {
+          "name": "gift_wishes_gift_id_collection_id_gifts_fk",
+          "tableFrom": "gift_wishes",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id",
+            "collection_id"
+          ],
+          "columnsTo": [
+            "id",
+            "collection_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "gift_wishes_wish_text_check": {
+          "name": "gift_wishes_wish_text_check",
+          "value": "char_length(\"gift_wishes\".\"wish_text\") BETWEEN 1 AND 8000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gifts": {
+      "name": "gifts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "collection_id": {
+          "name": "collection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "color_key": {
+          "name": "color_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_name": {
+          "name": "sender_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pos_x": {
+          "name": "pos_x",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pos_z": {
+          "name": "pos_z",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rotation_y": {
+          "name": "rotation_y",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "placement_seed": {
+          "name": "placement_seed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "gifts_collection_created_id_idx": {
+          "name": "gifts_collection_created_id_idx",
+          "columns": [
+            {
+              "expression": "collection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gifts_collection_id_collections_id_fk": {
+          "name": "gifts_collection_id_collections_id_fk",
+          "tableFrom": "gifts",
+          "tableTo": "collections",
+          "columnsFrom": [
+            "collection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "gifts_collection_id_idempotency_key_unique": {
+          "name": "gifts_collection_id_idempotency_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "collection_id",
+            "idempotency_key"
+          ]
+        },
+        "gifts_id_collection_id_unique": {
+          "name": "gifts_id_collection_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "collection_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "gifts_idempotency_key_check": {
+          "name": "gifts_idempotency_key_check",
+          "value": "char_length(\"gifts\".\"idempotency_key\") BETWEEN 16 AND 128"
+        },
+        "gifts_color_key_check": {
+          "name": "gifts_color_key_check",
+          "value": "\"gifts\".\"color_key\" IN ('crimson','pine','midnight','ivory','plum','slate')"
+        },
+        "gifts_sender_name_check": {
+          "name": "gifts_sender_name_check",
+          "value": "char_length(\"gifts\".\"sender_name\") BETWEEN 1 AND 240"
+        },
+        "gifts_pos_x_check": {
+          "name": "gifts_pos_x_check",
+          "value": "\"gifts\".\"pos_x\" BETWEEN -15.5 AND 15.5"
+        },
+        "gifts_pos_z_check": {
+          "name": "gifts_pos_z_check",
+          "value": "\"gifts\".\"pos_z\" BETWEEN -15.5 AND 15.5"
+        },
+        "gifts_rotation_y_check": {
+          "name": "gifts_rotation_y_check",
+          "value": "\"gifts\".\"rotation_y\" BETWEEN -3.141593 AND 3.141593"
+        },
+        "gifts_version_check": {
+          "name": "gifts_version_check",
+          "value": "\"gifts\".\"version\" >= 1"
+        },
+        "gifts_radial_bounds_check": {
+          "name": "gifts_radial_bounds_check",
+          "value": "(\"gifts\".\"pos_x\"::double precision * \"gifts\".\"pos_x\"::double precision + \"gifts\".\"pos_z\"::double precision * \"gifts\".\"pos_z\"::double precision) <= 240.25"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
