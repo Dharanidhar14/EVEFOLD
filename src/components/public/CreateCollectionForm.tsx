@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { EditorialEyebrow } from "@/components/ui/EditorialEyebrow";
 import type {
   ApiErrorPayload,
@@ -153,6 +154,7 @@ export function CreateCollectionForm() {
     CreateCollectionResponseDto["collection"] | null
   >(null);
   const [origin, setOrigin] = useState("");
+  const [countdownText, setCountdownText] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<CopyState>(null);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -164,6 +166,40 @@ export function CreateCollectionForm() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!created) {
+      setCountdownText(null);
+      return;
+    }
+    const unlockMs = Date.parse(created.unlockAt);
+    const serverNowMs = Date.parse(created.serverNow);
+    if (!Number.isFinite(unlockMs) || !Number.isFinite(serverNowMs)) {
+      return;
+    }
+    const offsetMs = serverNowMs - Date.now();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const updateTick = () => {
+      const remainingMs = unlockMs - (Date.now() + offsetMs);
+      if (remainingMs <= 0) {
+        setCountdownText("Unlocked");
+        return;
+      }
+      const totalSeconds = Math.floor(remainingMs / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      setCountdownText(
+        days > 0
+          ? `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`
+          : `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`,
+      );
+    };
+    updateTick();
+    const id = window.setInterval(updateTick, 1000);
+    return () => window.clearInterval(id);
+  }, [created]);
 
   const trimmedTitle = title.trim();
   const titleCharCount = countCharacters(title);
@@ -379,146 +415,210 @@ export function CreateCollectionForm() {
     const publicHref = safeHref(created.publicUrl);
     const ownerHref = safeHref(created.ownerUrlFragment);
 
+    const titlePossessive = created.title.trim().endsWith("s")
+      ? `${created.title.trim()}’`
+      : `${created.title.trim()}’s`;
+
     return (
       <div className="links-panel" aria-live="polite">
-        <EditorialEyebrow items={["Links Ready", "No Account Needed"]} />
-        <div>
+        {typeof document !== "undefined"
+          ? createPortal(
+              <button
+                type="button"
+                className="ui-button ui-button--reverse links-portal-btn"
+                onClick={handleReset}
+              >
+                Create another collection
+              </button>,
+              document.body,
+            )
+          : null}
+
+        {countdownText ? (
+          <span className="links-bottom-timer" aria-live="off">
+            {countdownText}
+          </span>
+        ) : null}
+
+        <div className="links-panel__header">
           <h2
             id="create-shell-heading"
             className="display-title display-title--section"
           >
-            Your links are ready
+            {created.title.trim()
+              ? `${titlePossessive} links are ready`
+              : "Your links are ready"}
           </h2>
-          <p className="field-hint" style={{ marginTop: 8 }}>
-            <strong>{created.title}</strong> is set to unlock on January 1, 2027
-            at 12:00 AM IST. Up to {created.maxGifts} wishes can be sealed.
-          </p>
         </div>
 
-        <section
-          className="link-section"
-          aria-labelledby="public-link-heading"
-        >
-          <div className="link-section__header">
-            <span className="link-section__label">
-              Share with friends &amp; family
-            </span>
+        <div className="links-grid">
+          <section
+            className="link-section"
+            aria-labelledby="public-link-heading"
+          >
             <h3 id="public-link-heading" className="link-section__title">
               Public gift link
             </h3>
-          </div>
-          <p className="link-section__desc">
-            Guests open a lightweight stationery page to choose a gift wrap and
-            seal a wish. They never see other guests&apos; wishes or your snowy
-            diorama.
-          </p>
-          <code className="link-box">{publicFullUrl}</code>
-          <div className="link-actions">
-            <button
-              type="button"
-              className="ui-button ui-button--secondary"
-              onClick={() => void handleCopy("public", publicFullUrl)}
-            >
-              {copyState?.target === "public" && copyState.ok
-                ? "Copied"
-                : "Copy public link"}
-            </button>
+            <div className="link-row">
+              <code className="link-box">{publicFullUrl}</code>
+              <button
+                type="button"
+                className="ui-button ui-button--secondary link-copy-btn"
+                onClick={() => void handleCopy("public", publicFullUrl)}
+                aria-label={
+                  copyState?.target === "public" && copyState.ok
+                    ? "Public link copied"
+                    : "Copy public link"
+                }
+                title={
+                  copyState?.target === "public" && copyState.ok
+                    ? "Copied"
+                    : "Copy link"
+                }
+              >
+                {copyState?.target === "public" && copyState.ok ? (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="9" width="13" height="13" rx="2.5" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            {copyState?.target === "public" ? (
+              <p
+                className={
+                  copyState.ok
+                    ? "copy-feedback"
+                    : "copy-feedback copy-feedback--warn"
+                }
+                role="status"
+              >
+                {copyState.text}
+              </p>
+            ) : null}
             <a
               href={publicHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="ui-button ui-button--ghost"
+              className="ui-button ui-button--primary ui-button--full"
             >
               Open gift page
             </a>
-          </div>
-          {copyState?.target === "public" ? (
-            <p
-              className={
-                copyState.ok
-                  ? "copy-feedback"
-                  : "copy-feedback copy-feedback--warn"
-              }
-              role="status"
-            >
-              {copyState.text}
-            </p>
-          ) : null}
-        </section>
+          </section>
 
-        <section
-          className="link-section link-section--private"
-          aria-labelledby="owner-link-heading"
-        >
-          <div className="link-section__header">
-            <span className="link-section__label link-section__label--private">
-              Keep strictly private
-            </span>
+          <section
+            className="link-section link-section--private"
+            aria-labelledby="owner-link-heading"
+          >
             <h3 id="owner-link-heading" className="link-section__title">
               Private owner link
             </h3>
-          </div>
-          <p className="private-warning">
-            Save this private link now. Because there are no accounts, this link
-            is shown only once and cannot be recovered if lost.
-          </p>
-          <code className="link-box">{ownerFullUrl}</code>
-          <div className="link-actions">
-            <button
-              type="button"
-              className="ui-button ui-button--secondary"
-              onClick={() => void handleCopy("owner", ownerFullUrl)}
-            >
-              {copyState?.target === "owner" && copyState.ok
-                ? "Copied"
-                : "Copy private link"}
-            </button>
-            <button
-              type="button"
-              className="ui-button ui-button--secondary"
-              onClick={() =>
-                handleDownloadTxt(created, publicFullUrl, ownerFullUrl)
-              }
-            >
-              Download .txt backup
-            </button>
-            <button
-              type="button"
-              className="ui-button ui-button--secondary"
-              onClick={() => handleDownloadIcs(created)}
-            >
-              Download .ics reminder
-            </button>
-          </div>
-          {copyState?.target === "owner" ? (
-            <p
-              className={
-                copyState.ok
-                  ? "copy-feedback"
-                  : "copy-feedback copy-feedback--warn"
-              }
-              role="status"
-            >
-              {copyState.text}
+            <div className="link-row">
+              <code className="link-box">{ownerFullUrl}</code>
+              <button
+                type="button"
+                className="ui-button ui-button--secondary link-copy-btn"
+                onClick={() => void handleCopy("owner", ownerFullUrl)}
+                aria-label={
+                  copyState?.target === "owner" && copyState.ok
+                    ? "Private link copied"
+                    : "Copy private link"
+                }
+                title={
+                  copyState?.target === "owner" && copyState.ok
+                    ? "Copied"
+                    : "Copy link"
+                }
+              >
+                {copyState?.target === "owner" && copyState.ok ? (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="9" width="13" height="13" rx="2.5" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            <p className="private-warning">
+              Save this link now — shown only once and cannot be recovered.
             </p>
-          ) : null}
-          <a href={ownerHref} className="ui-button ui-button--primary ui-button--full">
-            Open owner space
-          </a>
-        </section>
-
-        <div className="links-footer">
-          <p className="links-footer__note">
-            This private link is kept only on this screen until you close or
-            reset it.
-          </p>
-          <button
-            type="button"
-            className="ui-button ui-button--ghost"
-            onClick={handleReset}
-          >
-            Create another collection
-          </button>
+            <a
+              href={ownerHref}
+              className="ui-button ui-button--primary ui-button--full"
+            >
+              Open owner space
+            </a>
+            <div className="link-actions link-actions--end">
+              <button
+                type="button"
+                className="ui-button ui-button--secondary"
+                onClick={() =>
+                  handleDownloadTxt(created, publicFullUrl, ownerFullUrl)
+                }
+              >
+                Download .txt backup
+              </button>
+            </div>
+            {copyState?.target === "owner" ? (
+              <p
+                className={
+                  copyState.ok
+                    ? "copy-feedback"
+                    : "copy-feedback copy-feedback--warn"
+                }
+                role="status"
+              >
+                {copyState.text}
+              </p>
+            ) : null}
+          </section>
         </div>
       </div>
     );
@@ -554,7 +654,7 @@ export function CreateCollectionForm() {
       <div className="field-group">
         <div className="field-meta-row">
           <label htmlFor="collection-title" className="field-label">
-            Collection title
+            Your name
           </label>
           <span
             className={[
@@ -589,7 +689,7 @@ export function CreateCollectionForm() {
               setFormError(null);
             }
           }}
-          placeholder="e.g., Priya's 2027 Wishes"
+          placeholder="Your name"
           maxLength={TITLE_MAX_CHARS}
           autoComplete="off"
           required
@@ -607,7 +707,7 @@ export function CreateCollectionForm() {
           </p>
         ) : null}
         <span id="collection-title-hint" className="field-hint">
-          Shown to guests so they know whose keepsake they are signing.
+          Shown to guests so they know who these wishes are for.
         </span>
       </div>
 

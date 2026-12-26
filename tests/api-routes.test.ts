@@ -1039,6 +1039,7 @@ describe("API Route Handlers", () => {
         senderName: "Alex",
         wishText: "Happy New Year!",
         openedAt: "2027-01-01T00:00:05.000Z",
+        createdAt: "2026-12-28T16:12:00.000Z",
       },
     });
     const openedRes = await ownerGiftOpenPost(
@@ -1058,6 +1059,7 @@ describe("API Route Handlers", () => {
         senderName: "Alex",
         wishText: "Happy New Year!",
         openedAt: "2027-01-01T00:00:05.000Z",
+        createdAt: "2026-12-28T16:12:00.000Z",
       },
       serverNow: "2027-01-01T00:00:05.000Z",
     });

@@ -66,7 +66,62 @@ const AMBIENT_FRAG = /* glsl */ `
     float r = length(centered);
     if (r > 0.5) discard;
     float soft = 1.0 - smoothstep(0.08, 0.5, r);
-    gl_FragColor = vec4(0.97, 0.985, 1.0, soft * vAlpha);
+    gl_FragColor = vec4(0.95, 0.90, 1.0, soft * vAlpha);
+  }
+`;
+
+const VIOLET_MOTE_COUNT = 150;
+
+const MOTE_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uHeight;
+  uniform float uBaseY;
+  uniform float uPixelRatio;
+  uniform float uSpeedScale;
+
+  attribute float aSize;
+  attribute float aSpeed;
+  attribute float aPhase;
+  attribute float aDrift;
+
+  varying float vAlpha;
+
+  void main() {
+    float riseDist = uTime * aSpeed * uSpeedScale;
+    float yLocal = mod(position.y + riseDist - uBaseY, uHeight);
+    if (yLocal < 0.0) {
+      yLocal += uHeight;
+    }
+    float y = yLocal + uBaseY;
+
+    float swayT = uTime * 0.34 * uSpeedScale + aPhase;
+    vec3 pos = vec3(
+      position.x + sin(swayT) * aDrift,
+      y,
+      position.z + cos(swayT * 0.78 + 2.1) * aDrift * 0.85
+    );
+
+    float fadeTop = smoothstep(uHeight, uHeight - 2.6, yLocal);
+    float fadeBottom = smoothstep(0.0, 1.6, yLocal);
+    float twinkle = 0.55 + 0.45 * sin(uTime * 1.9 + aPhase * 3.7);
+    vAlpha = 0.62 * fadeTop * fadeBottom * twinkle;
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    float dist = max(1.0, -mvPos.z);
+    gl_PointSize = clamp((aSize * uPixelRatio * 34.0) / dist, 1.6, 11.0);
+  }
+`;
+
+const MOTE_FRAG = /* glsl */ `
+  varying float vAlpha;
+
+  void main() {
+    vec2 centered = gl_PointCoord - vec2(0.5);
+    float r = length(centered);
+    if (r > 0.5) discard;
+    float glow = pow(1.0 - r * 2.0, 2.2);
+    gl_FragColor = vec4(0.76, 0.52, 1.0, glow * vAlpha);
   }
 `;
 
@@ -167,6 +222,59 @@ export const SnowParticles = forwardRef<SnowBurstHandle, SnowParticlesProps>(
       });
     }, []);
 
+    const moteGeom = useMemo(() => {
+      const rng = mulberry32(deriveSeed(terrainSeed, "violet-motes-gpu"));
+      const geom = new THREE.BufferGeometry();
+      const positions = new Float32Array(VIOLET_MOTE_COUNT * 3);
+      const sizes = new Float32Array(VIOLET_MOTE_COUNT);
+      const speeds = new Float32Array(VIOLET_MOTE_COUNT);
+      const phases = new Float32Array(VIOLET_MOTE_COUNT);
+      const drifts = new Float32Array(VIOLET_MOTE_COUNT);
+
+      for (let i = 0; i < VIOLET_MOTE_COUNT; i += 1) {
+        const r = Math.sqrt(rng()) * (SNOW_VOLUME_RADIUS * 0.92);
+        const theta = rng() * Math.PI * 2;
+        positions[i * 3] = Math.cos(theta) * r;
+        positions[i * 3 + 1] = 0.2 + rng() * 14.0;
+        positions[i * 3 + 2] = Math.sin(theta) * r;
+
+        sizes[i] = randomRange(rng, 2.0, 4.6);
+        speeds[i] = randomRange(rng, 0.14, 0.38);
+        phases[i] = randomRange(rng, 0, Math.PI * 2);
+        drifts[i] = randomRange(rng, 0.35, 1.05);
+      }
+
+      geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geom.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+      geom.setAttribute("aSpeed", new THREE.BufferAttribute(speeds, 1));
+      geom.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
+      geom.setAttribute("aDrift", new THREE.BufferAttribute(drifts, 1));
+      geom.computeBoundingSphere();
+      return geom;
+    }, [terrainSeed]);
+
+    const moteMat = useMemo(() => {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uHeight: { value: 14.0 },
+          uBaseY: { value: 0.2 },
+          uPixelRatio: {
+            value:
+              typeof window !== "undefined"
+                ? Math.min(window.devicePixelRatio || 1, 2)
+                : 1,
+          },
+          uSpeedScale: { value: 1 },
+        },
+        vertexShader: MOTE_VERT,
+        fragmentShader: MOTE_FRAG,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+    }, []);
+
     // Pre-allocated pooled impact burst buffers (zero runtime GC)
     const burstState = useMemo(() => {
       const slots: BurstSlot[] = new Array(MAX_BURST_PARTICLES);
@@ -219,20 +327,23 @@ export const SnowParticles = forwardRef<SnowBurstHandle, SnowParticlesProps>(
     useEffect(() => {
       return () => {
         ambientGeom.dispose();
+        moteGeom.dispose();
       };
-    }, [ambientGeom]);
+    }, [ambientGeom, moteGeom]);
 
     useEffect(() => {
       return () => {
         ambientMat.dispose();
+        moteMat.dispose();
         burstState.geom.dispose();
         burstState.mat.dispose();
       };
-    }, [ambientMat, burstState]);
+    }, [ambientMat, moteMat, burstState]);
 
     useEffect(() => {
       ambientMat.uniforms.uSpeedScale!.value = reducedMotion ? 0.25 : 1.0;
-    }, [ambientMat, reducedMotion]);
+      moteMat.uniforms.uSpeedScale!.value = reducedMotion ? 0.2 : 1.0;
+    }, [ambientMat, moteMat, reducedMotion]);
 
     useImperativeHandle(
       ref,
@@ -290,6 +401,8 @@ export const SnowParticles = forwardRef<SnowBurstHandle, SnowParticlesProps>(
       const dpr = Math.min(state.gl.getPixelRatio(), 2);
       ambientMat.uniforms.uTime!.value = timeRef.current;
       ambientMat.uniforms.uPixelRatio!.value = dpr;
+      moteMat.uniforms.uTime!.value = timeRef.current;
+      moteMat.uniforms.uPixelRatio!.value = dpr;
       burstState.mat.uniforms.uPixelRatio!.value = dpr;
 
       if (activeBurstCountRef.current > 0) {
@@ -338,6 +451,12 @@ export const SnowParticles = forwardRef<SnowBurstHandle, SnowParticlesProps>(
         <points
           geometry={ambientGeom}
           material={ambientMat}
+          frustumCulled={false}
+          renderOrder={3}
+        />
+        <points
+          geometry={moteGeom}
+          material={moteMat}
           frustumCulled={false}
           renderOrder={3}
         />

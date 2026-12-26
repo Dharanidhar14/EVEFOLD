@@ -1,18 +1,28 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { EvefoldLogo } from "./EvefoldLogo";
 
 export interface WinterShellProps {
   children: ReactNode;
   headerRight?: ReactNode;
+  background?: ReactNode;
+  className?: string;
 }
 
-export function WinterShell({ children, headerRight }: WinterShellProps) {
+export function WinterShell({
+  children,
+  headerRight,
+  background,
+  className,
+}: WinterShellProps) {
+  const shellClass = className ? `shell ${className}` : "shell";
+
   return (
-    <div className="shell">
+    <div className={shellClass}>
+      {background}
       <header className="shell-header">
-        <Link href="/" prefetch={false} className="shell-brand">
-          <span className="shell-brand-seal" aria-hidden="true" />
-          <span>New Year Gift Experience</span>
+        <Link href="/" prefetch={false} className="shell-brand" aria-label="EVEFOLD home">
+          <EvefoldLogo />
         </Link>
         {headerRight ?? (
           <span className="shell-header-note">
@@ -21,10 +31,6 @@ export function WinterShell({ children, headerRight }: WinterShellProps) {
         )}
       </header>
       <main className="shell-main">{children}</main>
-      <footer className="shell-footer">
-        <span>Sealed until January 1, 2027 at 12:00 AM IST</span>
-        <span>Private wishes remain unreadable before midnight.</span>
-      </footer>
     </div>
   );
 }

@@ -475,6 +475,7 @@ export type OpenGiftResult =
         senderName: string;
         wishText: string;
         openedAt: string;
+        createdAt: string;
       };
     };
 
@@ -550,6 +551,7 @@ export async function openGiftForOwner(
       const [wish] = await tx
         .select({
           wishText: giftWishes.wishText,
+          createdAt: giftWishes.createdAt,
         })
         .from(giftWishes)
         .where(
@@ -574,6 +576,7 @@ export async function openGiftForOwner(
           openedAt: updated.openedAt
             ? toIsoString(updated.openedAt)
             : serverNowIso,
+          createdAt: toIsoString(wish.createdAt),
         },
       };
     },

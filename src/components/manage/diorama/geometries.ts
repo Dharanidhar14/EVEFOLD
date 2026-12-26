@@ -368,10 +368,10 @@ export function createPineTreeGeometries(): PineTreeGeometries {
   ];
 
   const foliageParts: THREE.BufferGeometry[] = [];
-  const pineDark = new THREE.Color("#1D3F35");
-  const pineMid = new THREE.Color("#295647");
-  const snowShadow = new THREE.Color("#D5E1EF");
-  const snowCap = new THREE.Color("#EEF3F9");
+  const pineDark = new THREE.Color("#183630");
+  const pineMid = new THREE.Color("#254E45");
+  const snowShadow = new THREE.Color("#CFC4E6");
+  const snowCap = new THREE.Color("#ECE6F7");
   const tmpColor = new THREE.Color();
 
   for (let tIdx = 0; tIdx < tiers.length; tIdx += 1) {
@@ -488,9 +488,9 @@ export function createTerrainBowlGeometry(
   const norm = geom.getAttribute("normal");
   const colors = new Float32Array(pos.count * 3);
 
-  const snowBright = new THREE.Color("#F0F4FA");
-  const snowCool = new THREE.Color("#DCE6F3");
-  const snowRim = new THREE.Color("#E8EEF7");
+  const snowBright = new THREE.Color("#EFEBF7");
+  const snowCool = new THREE.Color("#D3C8E8");
+  const snowRim = new THREE.Color("#E1D7F2");
   const tmpColor = new THREE.Color();
 
   for (let i = 0; i < pos.count; i += 1) {

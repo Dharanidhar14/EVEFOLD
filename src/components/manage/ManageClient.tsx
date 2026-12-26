@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WinterShell } from "@/components/ui/WinterShell";
+import { ParticleRays } from "@/components/public/ParticleRays";
 import type {
   ApiErrorPayload,
   OpenGiftResponseDto,
@@ -923,6 +924,7 @@ export function ManageClient() {
           senderName: data.gift.senderName,
           wishText: data.gift.wishText,
           openedAt: data.gift.openedAt,
+          createdAt: data.gift.createdAt,
         });
       } catch {
         showToast("Network error while opening this gift.", "error");
@@ -1048,6 +1050,7 @@ export function ManageClient() {
   if (authState === "checking") {
     return (
       <WinterShell
+        className="shell--home-rays shell--loading-violet"
         headerRight={
           <span className="shell-header-note">Private · Checking Session</span>
         }
@@ -1106,6 +1109,31 @@ export function ManageClient() {
         showGallery ? "manage-stage manage-stage--gallery" : "manage-stage"
       }
     >
+      {showGallery ? (
+        <div className="particle-rays-layer" aria-hidden="true">
+          <ParticleRays
+            color="#a855f7"
+            particleColor="#6a00cd"
+            intensity={0.68}
+            spread={2.05}
+            length={0.95}
+            originX={0.5}
+            angle={0}
+            rayCount={12}
+            particleCount={16500}
+            particleSize={1}
+            speed={1}
+            sparkle={1}
+            hoverRadius={0.16}
+            rippleStrength={1}
+            rippleSpeed={1}
+            intro={true}
+            introDuration={1.4}
+            lightMode={false}
+          />
+        </div>
+      ) : null}
+
       {/* Top Perimeter Chrome */}
       <header
         className={
@@ -1150,31 +1178,73 @@ export function ManageClient() {
             </button>
           ) : null}
 
-          <button
-            type="button"
-            className={
-              showGallery
-                ? "manage-chip-btn manage-chip-btn--active"
-                : "manage-chip-btn"
-            }
-            disabled={webglUnavailable !== null && showGallery}
-            onClick={() => {
-              setHoverInfo(null);
-              setViewMode((prev) => (prev === "3d" ? "2d" : "3d"));
-            }}
+          <div
+            className="manage-view-toggle"
+            data-mode={showGallery ? "2d" : "3d"}
+            role="group"
+            aria-label="View mode"
           >
-            {showGallery ? "3D Diorama" : "2D Gallery"}
-          </button>
+            <span
+              className="manage-view-toggle__thumb"
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              className={
+                !showGallery
+                  ? "manage-view-toggle__btn manage-view-toggle__btn--active"
+                  : "manage-view-toggle__btn"
+              }
+              aria-pressed={!showGallery}
+              disabled={webglUnavailable !== null}
+              onClick={() => {
+                setHoverInfo(null);
+                setViewMode("3d");
+              }}
+            >
+              3D
+            </button>
+            <button
+              type="button"
+              className={
+                showGallery
+                  ? "manage-view-toggle__btn manage-view-toggle__btn--active"
+                  : "manage-view-toggle__btn"
+              }
+              aria-pressed={showGallery}
+              onClick={() => {
+                setHoverInfo(null);
+                setViewMode("2d");
+              }}
+            >
+              2D
+            </button>
+          </div>
 
           <button
             type="button"
-            className="manage-chip-btn manage-chip-btn--primary"
+            className="manage-settings-circle"
+            aria-label="Open settings"
+            title="Settings"
             onClick={() => {
               setHoverInfo(null);
               setSettingsOpen(true);
             }}
           >
-            Settings
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
           </button>
         </nav>
       </header>
@@ -1342,17 +1412,17 @@ export function ManageClient() {
                 type="button"
                 className="manage-chip-btn"
                 onClick={() => handleRotateSelected(-ROTATION_STEP_RAD)}
-                title="Rotate left 15 degrees (Q or Left Arrow)"
+                title="Rotate left (Q or Left Arrow)"
               >
-                ⟲ -15°
+                ⟲ Rotate left
               </button>
               <button
                 type="button"
                 className="manage-chip-btn"
                 onClick={() => handleRotateSelected(ROTATION_STEP_RAD)}
-                title="Rotate right 15 degrees (E or Right Arrow)"
+                title="Rotate right (E or Right Arrow)"
               >
-                ⟳ +15°
+                ⟳ Rotate right
               </button>
 
               <span className="manage-selection-divider" aria-hidden="true" />

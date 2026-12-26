@@ -34,6 +34,7 @@ interface TreeInstanceData {
   rotationY: number;
   swayPhase: number;
   swayAmp: number;
+  isInner: boolean;
 }
 
 const SKY_VERT = /* glsl */ `
@@ -72,6 +73,15 @@ const OUTER_TREE_COUNT = 28;
 const OUTER_RING_MIN = 28.5;
 const OUTER_RING_MAX = 42.5;
 
+const LIGHT_OFFSETS: ReadonlyArray<[number, number, number]> = [
+  [0.98, 0.92, 0.15],
+  [-0.86, 1.05, -0.45],
+  [0.32, 1.72, 0.72],
+  [-0.58, 1.88, 0.56],
+  [0.44, 2.48, -0.32],
+  [0.0, 3.84, 0.0],
+];
+
 export function WinterEnvironment({
   terrainSeed,
   terrainSegments,
@@ -85,6 +95,7 @@ export function WinterEnvironment({
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
   const trunkMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const foliageMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const fairyLightMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const swayTimeRef = useRef(0);
 
   const scratchDummy = useMemo(() => new THREE.Object3D(), []);
@@ -96,15 +107,26 @@ export function WinterEnvironment({
 
   const treeGeoms = useMemo(() => createPineTreeGeometries(), []);
 
+  const fairyLightGeom = useMemo(() => new THREE.SphereGeometry(0.056, 8, 8), []);
+
+  const fairyLightMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: "#FFFFFF",
+        toneMapped: false,
+      }),
+    []
+  );
+
   const skyMaterial = useMemo(() => {
     const sunDir = new THREE.Vector3(...SUN_POSITION).normalize();
     return new THREE.ShaderMaterial({
       uniforms: {
-        uZenith: { value: new THREE.Color("#B8CEE8") },
-        uMid: { value: new THREE.Color("#D8E4F2") },
-        uHorizon: { value: new THREE.Color("#F4F0EC") },
+        uZenith: { value: new THREE.Color("#180D2F") },
+        uMid: { value: new THREE.Color("#341F56") },
+        uHorizon: { value: new THREE.Color("#6B4E91") },
         uSunDir: { value: sunDir },
-        uSunTint: { value: new THREE.Color("#FFF5E4") },
+        uSunTint: { value: new THREE.Color("#E9D5FF") },
       },
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
@@ -157,6 +179,7 @@ export function WinterEnvironment({
       rotationY: tree.rotationY,
       swayPhase: tree.id * 1.17 + tree.x * 0.13,
       swayAmp: 0.016,
+      isInner: true,
     }));
 
     const rng = mulberry32(deriveSeed(terrainSeed, "outer-backdrop-trees"));
@@ -182,20 +205,32 @@ export function WinterEnvironment({
         rotationY: randomRange(rng, -Math.PI, Math.PI),
         swayPhase: i * 0.89 + 3.1,
         swayAmp: 0.012,
+        isInner: false,
       });
     }
 
     return list;
   }, [terrainSeed]);
 
-  // Write static trunk & initial foliage transforms whenever terrain/trees change
+  const innerTreeCount = useMemo(
+    () => trees.filter((t) => t.isInner).length,
+    [trees]
+  );
+  const totalFairyLights = innerTreeCount * LIGHT_OFFSETS.length;
+
+  // Write static trunk, initial foliage & minimal fairy-light transforms
   useEffect(() => {
     const trunkMesh = trunkMeshRef.current;
     const foliageMesh = foliageMeshRef.current;
+    const lightMesh = fairyLightMeshRef.current;
     if (!trunkMesh || !foliageMesh) return;
 
     trunkMesh.count = trees.length;
     foliageMesh.count = trees.length;
+
+    const warmPearl = new THREE.Color("#FFEAC2");
+    const softLavender = new THREE.Color("#E4C4FF");
+    let lightIdx = 0;
 
     for (let i = 0; i < trees.length; i += 1) {
       const t = trees[i];
@@ -206,12 +241,42 @@ export function WinterEnvironment({
       scratchDummy.updateMatrix();
       trunkMesh.setMatrixAt(i, scratchDummy.matrix);
       foliageMesh.setMatrixAt(i, scratchDummy.matrix);
+
+      if (lightMesh && t.isInner) {
+        const cosR = Math.cos(t.rotationY);
+        const sinR = Math.sin(t.rotationY);
+        for (let j = 0; j < LIGHT_OFFSETS.length; j += 1) {
+          const offset = LIGHT_OFFSETS[j]!;
+          const lx = offset[0] * t.scale;
+          const ly = offset[1] * t.scale;
+          const lz = offset[2] * t.scale;
+          const wx = t.x + lx * cosR + lz * sinR;
+          const wz = t.z - lx * sinR + lz * cosR;
+          const isTopStar = j === LIGHT_OFFSETS.length - 1;
+          scratchDummy.position.set(wx, t.groundY + ly, wz);
+          scratchDummy.rotation.set(0, 0, 0);
+          scratchDummy.scale.setScalar(isTopStar ? 1.4 : 0.95);
+          scratchDummy.updateMatrix();
+          lightMesh.setMatrixAt(lightIdx, scratchDummy.matrix);
+          lightMesh.setColorAt(
+            lightIdx,
+            isTopStar || (i + j) % 2 === 0 ? warmPearl : softLavender
+          );
+          lightIdx += 1;
+        }
+      }
     }
 
     trunkMesh.instanceMatrix.needsUpdate = true;
     foliageMesh.instanceMatrix.needsUpdate = true;
     trunkMesh.computeBoundingSphere();
     foliageMesh.computeBoundingSphere();
+    if (lightMesh) {
+      lightMesh.count = lightIdx;
+      lightMesh.instanceMatrix.needsUpdate = true;
+      if (lightMesh.instanceColor) lightMesh.instanceColor.needsUpdate = true;
+      lightMesh.computeBoundingSphere();
+    }
   }, [trees, scratchDummy]);
 
   // Force directional light shadow map reallocation & sync renderer shadow toggle
@@ -239,12 +304,14 @@ export function WinterEnvironment({
   useEffect(() => {
     return () => {
       treeGeoms.dispose();
+      fairyLightGeom.dispose();
+      fairyLightMat.dispose();
       skyMaterial.dispose();
       trunkMat.dispose();
       foliageMat.dispose();
       snowMat.dispose();
     };
-  }, [treeGeoms, skyMaterial, trunkMat, foliageMat, snowMat]);
+  }, [treeGeoms, fairyLightGeom, fairyLightMat, skyMaterial, trunkMat, foliageMat, snowMat]);
 
   useFrame((_, delta) => {
     if (paused || !swayEnabled || reducedMotion) return;
@@ -271,23 +338,23 @@ export function WinterEnvironment({
 
   return (
     <group name="winter-environment">
-      <color attach="background" args={["#DCE6F2"]} />
-      <fog attach="fog" args={["#F4F0EC", 24, 64]} />
+      <color attach="background" args={["#23133D"]} />
+      <fog attach="fog" args={["#321F4E", 26, 70]} />
 
-      {/* Daylight winter sky gradient dome */}
+      {/* Twilight violet winter sky gradient dome */}
       <mesh name="sky-dome" material={skyMaterial} frustumCulled={false}>
         <sphereGeometry args={[95, 32, 24]} />
       </mesh>
 
-      {/* Soft ambient skylight & cool snow bounce */}
-      <hemisphereLight args={["#D7E6F9", "#EBF1F8", 1.05]} />
+      {/* Soft lavender moonlight & snow bounce */}
+      <hemisphereLight args={["#CCB7F2", "#4E3B6E", 1.2]} />
 
-      {/* Warm low-angle winter sun with PCFShadowMap */}
+      {/* Pale moon-silver-lavender key light with PCFShadowMap */}
       <directionalLight
         ref={dirLightRef}
         position={SUN_POSITION}
-        color="#FFF5E6"
-        intensity={2.4}
+        color="#F6EEFF"
+        intensity={2.55}
         castShadow={shadowsEnabled}
         shadow-mapSize={[shadowMapSize, shadowMapSize]}
         shadow-camera-left={-19}
@@ -354,6 +421,15 @@ export function WinterEnvironment({
         frustumCulled={false}
         dispose={null}
       />
+      {/* Minimal glowing fairy-light dots on inner evergreen ring */}
+      {totalFairyLights > 0 && (
+        <instancedMesh
+          ref={fairyLightMeshRef}
+          args={[fairyLightGeom, fairyLightMat, totalFairyLights]}
+          frustumCulled={false}
+          dispose={null}
+        />
+      )}
     </group>
   );
 }

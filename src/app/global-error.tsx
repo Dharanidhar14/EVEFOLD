@@ -66,7 +66,7 @@ export default function GlobalError({
                 color: "#1c2b48",
               }}
             >
-              We could not open New Year Gift Experience
+              We could not open EVEFOLD
             </h1>
             <p
               role="alert"

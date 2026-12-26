@@ -436,6 +436,15 @@ export const GiftsLayer = forwardRef<GiftLayerHandle, GiftsLayerProps>(
         baseRibbon.instanceMatrix.needsUpdate = true;
         lidPaper.instanceMatrix.needsUpdate = true;
         lidRibbon.instanceMatrix.needsUpdate = true;
+
+        // Keep InstancedMesh bounding spheres up to date so Three.js raycaster
+        // always detects every gift on hover/click after initial load, drops, or drags.
+        if (ids.length > 0) {
+          basePaper.computeBoundingSphere();
+          baseRibbon.computeBoundingSphere();
+          lidPaper.computeBoundingSphere();
+          lidRibbon.computeBoundingSphere();
+        }
       }
 
       if (shadowMesh) {
@@ -1298,7 +1307,14 @@ export const GiftsLayer = forwardRef<GiftLayerHandle, GiftsLayerProps>(
         }
 
         // Hover picking (desktop/mouse only when idle & not dragging OrbitControls)
-        if (e.pointerType !== "mouse" || activePointersRef.current.size > 0) {
+        if (e.pointerType !== "mouse") {
+          return;
+        }
+        // Self-heal any stale pointer entry if mouse buttons are all released
+        if (e.buttons === 0 && activePointersRef.current.size > 0) {
+          activePointersRef.current.clear();
+        }
+        if (activePointersRef.current.size > 0) {
           return;
         }
 
@@ -1434,8 +1450,8 @@ export const GiftsLayer = forwardRef<GiftLayerHandle, GiftsLayerProps>(
 
       dom.addEventListener("pointerdown", handlePointerDown, { capture: true });
       dom.addEventListener("pointermove", handlePointerMove);
-      dom.addEventListener("pointerup", finishPointer);
-      dom.addEventListener("pointercancel", handlePointerCancel);
+      window.addEventListener("pointerup", finishPointer);
+      window.addEventListener("pointercancel", handlePointerCancel);
       window.addEventListener("keydown", handleKeyDown);
       window.addEventListener("blur", handleWindowBlur);
 
@@ -1444,8 +1460,8 @@ export const GiftsLayer = forwardRef<GiftLayerHandle, GiftsLayerProps>(
           capture: true,
         });
         dom.removeEventListener("pointermove", handlePointerMove);
-        dom.removeEventListener("pointerup", finishPointer);
-        dom.removeEventListener("pointercancel", handlePointerCancel);
+        window.removeEventListener("pointerup", finishPointer);
+        window.removeEventListener("pointercancel", handlePointerCancel);
         window.removeEventListener("keydown", handleKeyDown);
         window.removeEventListener("blur", handleWindowBlur);
       };

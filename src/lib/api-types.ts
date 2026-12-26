@@ -156,6 +156,7 @@ export interface OpenGiftResponseDto {
     senderName: string;
     wishText: string;
     openedAt: string;
+    createdAt: string;
   };
   serverNow: string;
 }

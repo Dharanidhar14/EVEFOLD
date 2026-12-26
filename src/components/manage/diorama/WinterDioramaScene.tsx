@@ -128,8 +128,9 @@ class DioramaErrorBoundary extends Component<
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            background: "linear-gradient(180deg, #B8CEE8 0%, #D8E4F2 55%, #F4F0EC 100%)",
-            color: "#33475E",
+            background:
+              "linear-gradient(180deg, #180D2F 0%, #341F56 58%, #5D4380 100%)",
+            color: "#EDE9FE",
             fontSize: "0.95rem",
           }}
         >
@@ -284,7 +285,7 @@ export default function WinterDioramaScene({
           position: "relative",
           touchAction: "none",
           background:
-            "linear-gradient(180deg, #B8CEE8 0%, #D8E4F2 55%, #F4F0EC 100%)",
+            "linear-gradient(180deg, #180D2F 0%, #341F56 58%, #5D4380 100%)",
         }}
         onPointerLeave={() => onGiftHover(null)}
       >

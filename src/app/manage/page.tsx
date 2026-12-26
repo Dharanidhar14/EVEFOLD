@@ -4,7 +4,7 @@ import { ManageShell } from "./ManageShell";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Owner Space · New Year Gift Experience",
+  title: "Owner Space · EVEFOLD",
   robots: {
     index: false,
     follow: false,

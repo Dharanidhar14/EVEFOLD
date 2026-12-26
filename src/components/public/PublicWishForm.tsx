@@ -68,15 +68,15 @@ function formatCountdown(remainingMs: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
 
   if (days > 0) {
-    return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s remaining`;
+    return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s left`;
   }
   if (hours > 0) {
-    return `${hours}h ${pad(minutes)}m ${pad(seconds)}s remaining`;
+    return `${hours}h ${pad(minutes)}m ${pad(seconds)}s left`;
   }
   if (minutes > 0) {
-    return `${minutes}m ${pad(seconds)}s remaining`;
+    return `${minutes}m ${pad(seconds)}s left`;
   }
-  return `${seconds}s remaining`;
+  return `${seconds}s left`;
 }
 
 export interface PublicWishFormProps {
@@ -364,51 +364,61 @@ export function PublicWishForm({
   }
 
   return (
-    <div className="field-stack">
-      <EditorialEyebrow
-        items={[
-          collection.isUnlocked
-            ? "New Year Keepsake · Unlocked"
-            : "Sealed New Year Keepsake",
-          "No Account Required",
-        ]}
-      />
+    <div className="wish-split">
+      <div className="wish-split__left">
+        <EditorialEyebrow
+          items={[
+            collection.isUnlocked
+              ? "New Year Keepsake · Unlocked"
+              : "Sealed New Year Keepsake",
+            "No Account Required",
+          ]}
+        />
 
-      <div>
-        <h1
-          id="submit-wish-heading"
-          className="display-title display-title--section wish-title-heading"
-        >
-          {collection.title}
-        </h1>
-        <p className="field-hint" style={{ marginTop: 8 }}>
-          Choose a winter gift wrap, sign your name for the tag, and add a New
-          Year wish.
-        </p>
-      </div>
-
-      <div className="wish-status-strip">
-        <div className="wish-status-row">
-          <span className="wish-status-primary">
-            {collection.isUnlocked
-              ? "Unlocked — late New Year wishes are still welcome"
-              : "Unlocks January 1, 2027 at 12:00 AM IST"}
-          </span>
-          <span className="wish-status-secondary">{giftCountLabel}</span>
+        <div>
+          <h1
+            id="submit-wish-heading"
+            className="display-title display-title--section wish-title-heading"
+          >
+            To {collection.title}
+          </h1>
+          <p className="field-hint" style={{ marginTop: 8 }}>
+            Choose a winter gift wrap, sign your name for the tag, and add a New
+            Year wish.
+          </p>
         </div>
-        {!collection.isUnlocked && countdownText ? (
-          <span className="wish-countdown" aria-live="off">
-            {countdownText}
-          </span>
+
+        <div className="wish-status-strip">
+          <div className="wish-status-row">
+            <span className="wish-status-primary">
+              {collection.isUnlocked
+                ? "Unlocked — late New Year wishes are still welcome"
+                : "Unlocks January 1, 2027 at 12:00 AM IST"}
+            </span>
+          </div>
+          {!collection.isUnlocked && countdownText ? (
+            <span className="wish-countdown" aria-live="off">
+              {countdownText}
+            </span>
+          ) : null}
+        </div>
+
+        {!success && !isPaused && !isFull ? (
+          <div className="field-group">
+            <span id="gift-colour-label" className="field-label">
+              Gift colour
+            </span>
+            <GiftSwatchGrid
+              ariaLabelledBy="gift-colour-label"
+              selectedColor={colorKey}
+              onSelect={setColorKey}
+              disabled={submitting}
+            />
+          </div>
         ) : null}
-        <div className="wish-meter-track" aria-hidden="true">
-          <div
-            className="wish-meter-fill"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
       </div>
 
+      <div className="wish-split__right">
       {success ? (
         <div className="sealed-envelope" aria-live="polite">
           <div
@@ -469,7 +479,6 @@ export function PublicWishForm({
               <strong>
                 {GIFT_PALETTE_META[success.colorKey].label} gift wrap
               </strong>
-              <span className="sealed-swatch-meta">{giftCountLabel}</span>
             </div>
           </div>
 
@@ -520,27 +529,13 @@ export function PublicWishForm({
           </p>
         </NoticeNote>
       ) : (
-        <form className="field-stack" onSubmit={handleSubmit} noValidate>
-          <hr className="rule-hairline" />
-
+        <form className="field-stack wish-form-card" onSubmit={handleSubmit} noValidate>
           {formError ? (
             <div className="form-alert" role="alert">
               <p className="form-alert__title">Could not send wish</p>
               <p>{formError}</p>
             </div>
           ) : null}
-
-          <div className="field-group">
-            <span id="gift-colour-label" className="field-label">
-              Gift colour
-            </span>
-            <GiftSwatchGrid
-              ariaLabelledBy="gift-colour-label"
-              selectedColor={colorKey}
-              onSelect={setColorKey}
-              disabled={submitting}
-            />
-          </div>
 
           <div className="field-group">
             <div className="field-meta-row">
@@ -678,21 +673,11 @@ export function PublicWishForm({
             className="ui-button ui-button--primary ui-button--full"
             disabled={submitting}
           >
-            {submitting ? "Sealing your wish..." : "Send sealed wish"}
+            {submitting ? "Sealing your wish..." : "Seal the Wish"}
           </button>
-
-          <NoticeNote title="Your privacy">
-            <p>
-              This lightweight page loads zero 3D assets and never reveals other
-              guests&apos; wishes or gift placements.{" "}
-              <Link href="/" prefetch={false} className="link-inline">
-                Create your own collection
-              </Link>
-              .
-            </p>
-          </NoticeNote>
         </form>
       )}
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { WinterShell } from "@/components/ui/WinterShell";
 import { PublicWishShell } from "@/components/public/PublicWishShell";
+import { ParticleRays } from "@/components/public/ParticleRays";
 import { getPublicCollectionBySlug } from "@/db/queries";
 import type { PublicCollectionResponseDto } from "@/lib/api-types";
 import { publicSlugSchema } from "@/lib/validation";
@@ -9,7 +10,7 @@ import { publicSlugSchema } from "@/lib/validation";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Send a New Year Wish",
+  title: "Send a Wish · EVEFOLD",
   description:
     "Choose a gift wrap and seal a New Year wish to unlock on January 1, 2027 at 12:00 AM IST.",
   robots: {
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
     follow: false,
   },
   openGraph: {
-    title: "Send a New Year Wish",
+    title: "Send a Wish · EVEFOLD",
     description:
       "Seal a New Year wish to unlock on January 1, 2027 at 12:00 AM IST.",
     type: "website",
@@ -57,12 +58,37 @@ export default async function PublicCollectionPage({
     unavailable = true;
   }
 
+  const raysBackground = (
+    <div className="particle-rays-layer" aria-hidden="true">
+      <ParticleRays
+        color="#a855f7"
+        particleColor="#6a00cd"
+        intensity={0.68}
+        spread={2.05}
+        length={0.95}
+        originX={0.5}
+        angle={0}
+        rayCount={12}
+        particleCount={16500}
+        particleSize={1}
+        speed={1}
+        sparkle={1}
+        hoverRadius={0.16}
+        rippleStrength={1}
+        rippleSpeed={1}
+        intro={true}
+        introDuration={1.6}
+        lightMode={false}
+      />
+    </div>
+  );
+
   if (unavailable) {
     return (
       <WinterShell
-        headerRight={
-          <span className="shell-header-note">Lightweight 2D Wish Link</span>
-        }
+        className="shell--home-rays shell--wish-dark"
+        background={raysBackground}
+        headerRight={<span aria-hidden="true" />}
       >
         <PublicWishShell status="unavailable" />
       </WinterShell>
@@ -75,9 +101,9 @@ export default async function PublicCollectionPage({
 
   return (
     <WinterShell
-      headerRight={
-        <span className="shell-header-note">Lightweight 2D Wish Link</span>
-      }
+      className="shell--home-rays shell--wish-dark"
+      background={raysBackground}
+      headerRight={<span aria-hidden="true" />}
     >
       <PublicWishShell
         status="ready"

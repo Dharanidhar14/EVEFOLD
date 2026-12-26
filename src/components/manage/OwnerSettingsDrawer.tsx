@@ -132,6 +132,9 @@ export function OwnerSettingsDrawer({
     }
   }, [isOpen]);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) {
       return;
@@ -143,14 +146,14 @@ export function OwnerSettingsDrawer({
         : null;
 
     const rafId = window.requestAnimationFrame(() => {
-      closeButtonRef.current?.focus();
+      closeButtonRef.current?.focus({ preventScroll: true });
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -185,10 +188,10 @@ export function OwnerSettingsDrawer({
       const target = previousFocusRef.current;
       previousFocusRef.current = null;
       if (target && target.isConnected) {
-        target.focus();
+        target.focus({ preventScroll: true });
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const trimmedTitle = titleDraft.trim();
   const graphemeCount = useMemo(
