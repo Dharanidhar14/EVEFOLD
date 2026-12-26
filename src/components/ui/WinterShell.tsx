@@ -26,7 +26,7 @@ export function WinterShell({
         </Link>
         {headerRight ?? (
           <span className="shell-header-note">
-            Unlocks January 1, 2027 at 12:00 AM IST
+            Opens on January 1, 2027 at 12:00 AM IST
           </span>
         )}
       </header>
