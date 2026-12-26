@@ -307,6 +307,14 @@ textarea {
   color: rgba(244, 241, 251, 0.92);
 }
 
+.shell--home-rays .notice-list strong {
+  color: #ffffff;
+}
+
+.shell--home-rays .notice-note {
+  color: rgba(232, 224, 248, 0.88);
+}
+
 .shell--home-rays .notice-note__title {
   color: #d8b4fe;
 }
