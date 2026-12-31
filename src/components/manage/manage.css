@@ -807,6 +807,8 @@
 .manage-modal {
   position: relative;
   z-index: 65;
+  display: flex;
+  flex-direction: column;
   width: min(560px, 100%);
   max-height: calc(100dvh - 40px);
   overflow: visible;
@@ -830,8 +832,18 @@
 
 .manage-modal__content {
   padding: 32px 34px 28px;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 20px;
+  min-height: 0;
+  max-height: calc(100dvh - 40px);
+}
+
+.manage-modal__header,
+.manage-card-warning,
+.manage-modal__footer,
+.manage-share-status {
+  flex: 0 0 auto;
 }
 
 .manage-modal__header {
@@ -887,6 +899,8 @@
 }
 
 .manage-modal__body {
+  flex: 0 1 auto;
+  min-height: 84px;
   padding: 22px 24px;
   border-radius: 12px;
   border: 1px solid rgba(216, 180, 254, 0.16);
@@ -1042,6 +1056,72 @@
   font-size: 0.78rem;
   color: #d8b4fe;
   animation: manage-fade-in 0.2s var(--ease-stationery) both;
+}
+
+.manage-card-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(216, 180, 254, 0.24);
+  background: rgba(168, 85, 247, 0.1);
+  animation: manage-fade-in 0.22s var(--ease-stationery) both;
+}
+
+.manage-card-warning__text {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.manage-card-warning__title {
+  margin: 0;
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #e9d5ff;
+}
+
+.manage-card-warning__body {
+  margin: 0;
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: rgba(232, 224, 247, 0.84);
+  overflow-wrap: anywhere;
+}
+
+.manage-card-warning__action {
+  appearance: none;
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 180, 254, 0.36);
+  background: rgba(10, 8, 20, 0.34);
+  color: #f3e8ff;
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s var(--ease-stationery),
+    border-color 0.18s var(--ease-stationery),
+    color 0.18s var(--ease-stationery);
+}
+
+.manage-card-warning__action:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(233, 213, 255, 0.56);
+  color: #ffffff;
+}
+
+.manage-card-warning__action:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 /* ==========================================================================
@@ -1423,6 +1503,35 @@
 }
 
 @media (max-width: 560px) {
+  .manage-modal__content {
+    padding: 20px 18px 18px;
+    gap: 14px;
+  }
+
+  .manage-modal__body {
+    padding: 15px 16px;
+    max-height: 36dvh;
+  }
+
+  .manage-card-warning {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .manage-card-warning__text {
+    flex: 1 1 100%;
+  }
+
+  .manage-card-warning__body {
+    font-size: 0.72rem;
+    line-height: 1.42;
+  }
+
+  .manage-card-warning__action {
+    width: 100%;
+    text-align: center;
+  }
+
   .manage-modal__footer {
     flex-direction: column;
     align-items: flex-start;

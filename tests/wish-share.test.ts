@@ -251,12 +251,16 @@ describe("WishRevealModal dropdown contract & safety invariants", () => {
     expect(src).not.toContain("handleNativeShare");
   });
 
-  it("preserves the existing screenshot card renderer and omits sensitive data", () => {
+  it("preserves the existing screenshot card renderer with dynamic height and omits sensitive data", () => {
     expect(src).toContain("async function renderWishCardPng(");
-    expect(src).toContain("canvas.width = width;");
-    expect(src).toContain("const width = 1080;");
-    expect(src).toContain("const height = 1350;");
-    expect(src).toContain("`From ${gift.senderName}`");
+    expect(src).toContain("computeWishCardLayout(");
+    expect(src).toContain("chooseRenderScale(");
+    expect(src).toContain("shouldShowLongWishWarning(");
+    expect(src).toContain("waitForCardFonts(");
+    expect(src).toContain("canvas.width = 0;");
+    expect(src).toContain("canvas.height = 0;");
+    expect(src).not.toContain("maxLines");
+    expect(src).not.toContain("const height = 1350;");
     expect(src).toContain("gift.wishText");
     expect(src).not.toContain("ownerToken");
     expect(src).not.toContain("fetch(");

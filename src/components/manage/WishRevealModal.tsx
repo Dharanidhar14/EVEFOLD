@@ -3,6 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { GiftColor } from "@/lib/constants";
 import {
+  BASE_RENDER_SCALE,
+  EYEBROW_FONT,
+  FOOTER_FONT,
+  LONG_WISH_WARNING_BODY,
+  LONG_WISH_WARNING_TITLE,
+  MIN_FALLBACK_RENDER_SCALE,
+  SENDER_FONT,
+  WISH_FONT,
+  WISH_TEXT_X,
+  WORDMARK_BASELINE_Y,
+  WORDMARK_FONT,
+  EYEBROW_BASELINE_OFFSET,
+  chooseRenderScale,
+  computeWishCardLayout,
+  isLikelyIosWebKit,
+  shouldShowLongWishWarning,
+} from "./wishCardLayout";
+import {
   WISH_CARD_FILENAME,
   createWishCardFile,
   executeWishImageShare,
@@ -52,67 +70,6 @@ function formatSentTimestamp(iso: string): string {
   }
 }
 
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number,
-): string[] {
-  const paragraphs = text.replace(/\r\n/g, "\n").split("\n");
-  const lines: string[] = [];
-
-  for (const para of paragraphs) {
-    const words = para.split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      if (lines.length < maxLines) lines.push("");
-      continue;
-    }
-    let current = "";
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (ctx.measureText(candidate).width <= maxWidth) {
-        current = candidate;
-      } else {
-        if (current) {
-          lines.push(current);
-          if (lines.length >= maxLines) break;
-        }
-        // Hard-break very long unbroken words
-        let chunk = word;
-        while (ctx.measureText(chunk).width > maxWidth && chunk.length > 1) {
-          let split = chunk.length - 1;
-          while (
-            split > 1 &&
-            ctx.measureText(chunk.slice(0, split)).width > maxWidth
-          ) {
-            split -= 1;
-          }
-          lines.push(chunk.slice(0, split));
-          if (lines.length >= maxLines) break;
-          chunk = chunk.slice(split);
-        }
-        current = chunk;
-        if (lines.length >= maxLines) break;
-      }
-    }
-    if (current && lines.length < maxLines) {
-      lines.push(current);
-    }
-    if (lines.length >= maxLines) break;
-  }
-
-  if (lines.length === maxLines) {
-    const last = lines[maxLines - 1] ?? "";
-    const trimmed = last.length > 3 ? `${last.slice(0, -1).trimEnd()}…` : last;
-    const rawCount = text.replace(/\r\n/g, "\n").trim().length;
-    if (lines.join(" ").length < rawCount - 2) {
-      lines[maxLines - 1] = trimmed;
-    }
-  }
-
-  return lines;
-}
-
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -134,30 +91,64 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-async function renderWishCardPng(
-  gift: RevealedGiftData,
-  sentLabel: string,
-): Promise<Blob | null> {
-  if (typeof document === "undefined") {
-    return null;
-  }
-  if ("fonts" in document) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      // Proceed with fallback fonts
-    }
+interface RenderedWishCard {
+  blob: Blob;
+  widthPx: number;
+  heightPx: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  scale: number;
+  showQualityWarning: boolean;
+}
+
+async function waitForCardFonts(): Promise<void> {
+  if (typeof document === "undefined" || !("fonts" in document)) {
+    return;
   }
 
-  const width = 1080;
-  const height = 1350;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return null;
+  const fontLoads = [
+    document.fonts.load(WORDMARK_FONT),
+    document.fonts.load(EYEBROW_FONT),
+    document.fonts.load(SENDER_FONT),
+    document.fonts.load(WISH_FONT),
+    document.fonts.load(FOOTER_FONT),
+    document.fonts.ready,
+  ];
+
+  // Wait for custom webfonts without letting a stalled font CDN block export forever.
+  let timerId: number | null = null;
+  const timeoutPromise = new Promise<void>((resolve) => {
+    timerId = window.setTimeout(resolve, 2500);
+  });
+
+  try {
+    await Promise.race([
+      Promise.allSettled(fontLoads).then(() => undefined),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+    }
   }
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise<Blob | null>((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), "image/png");
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function paintWishCard(
+  ctx: CanvasRenderingContext2D,
+  layout: ReturnType<typeof computeWishCardLayout>,
+  sentLabel: string,
+) {
+  const { logicalWidth: width, logicalHeight: height } = layout;
 
   // Deep midnight-violet twilight background
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
@@ -175,13 +166,13 @@ async function renderWishCardPng(
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle deterministic falling snow specks
+  // Subtle deterministic falling snow specks scaled proportionally for tall cards
   let seed = 4217;
   const nextRand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < layout.snowCount; i += 1) {
     const sx = nextRand() * width;
     const sy = nextRand() * height;
     const sr = 1 + nextRand() * 2.6;
@@ -193,13 +184,8 @@ async function renderWishCardPng(
   }
 
   // Center frosted keepsake card
-  const cardX = 88;
-  const cardY = 230;
-  const cardW = width - cardX * 2;
-  const cardH = 890;
-
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 32);
-  const cardGrad = ctx.createLinearGradient(0, cardY, 0, cardY + cardH);
+  drawRoundedRect(ctx, layout.cardX, layout.cardY, layout.cardW, layout.cardH, 32);
+  const cardGrad = ctx.createLinearGradient(0, layout.cardY, 0, layout.cardY + layout.cardH);
   cardGrad.addColorStop(0, "rgba(24, 14, 44, 0.88)");
   cardGrad.addColorStop(1, "rgba(11, 7, 22, 0.94)");
   ctx.fillStyle = cardGrad;
@@ -209,74 +195,168 @@ async function renderWishCardPng(
   ctx.stroke();
 
   // Top-edge specular sheen
-  const sheen = ctx.createLinearGradient(cardX + 40, cardY, cardX + cardW - 40, cardY);
+  const sheen = ctx.createLinearGradient(
+    layout.cardX + 40,
+    layout.cardY,
+    layout.cardX + layout.cardW - 40,
+    layout.cardY,
+  );
   sheen.addColorStop(0, "rgba(233, 213, 255, 0)");
   sheen.addColorStop(0.5, "rgba(233, 213, 255, 0.55)");
   sheen.addColorStop(1, "rgba(233, 213, 255, 0)");
   ctx.strokeStyle = sheen;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(cardX + 40, cardY + 1);
-  ctx.lineTo(cardX + cardW - 40, cardY + 1);
+  ctx.moveTo(layout.cardX + 40, layout.cardY + 1);
+  ctx.lineTo(layout.cardX + layout.cardW - 40, layout.cardY + 1);
   ctx.stroke();
-
-  const innerX = cardX + 76;
-  const innerW = cardW - 152;
 
   // EVEFOLD top wordmark
   ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "rgba(244, 241, 251, 0.92)";
-  ctx.font = '400 30px "Bodoni Moda", Georgia, serif';
+  ctx.font = WORDMARK_FONT;
   const wordmark = "EVEFOLD";
   const tracked = wordmark.split("").join("  ");
-  ctx.fillText(tracked, width / 2, 140);
+  ctx.fillText(tracked, width / 2, WORDMARK_BASELINE_Y);
 
   // Eyebrow (flush left, no gift color)
   ctx.textAlign = "left";
   ctx.fillStyle = "#C084FC";
-  ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
-  ctx.fillText("N E W   Y E A R   W I S H", innerX, cardY + 96);
+  ctx.font = EYEBROW_FONT;
+  ctx.fillText(
+    "N E W   Y E A R   W I S H",
+    layout.innerX,
+    layout.cardY + EYEBROW_BASELINE_OFFSET,
+  );
 
-  // Sender title
+  // Sender title (full wrap, never truncated)
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = '400 66px "Bodoni Moda", Georgia, serif';
-  const senderLines = wrapCanvasText(ctx, `From ${gift.senderName}`, innerW, 2);
-  let yCursor = cardY + 178;
-  for (const line of senderLines) {
-    ctx.fillText(line, innerX, yCursor);
-    yCursor += 74;
-  }
+  ctx.font = SENDER_FONT;
+  layout.senderLines.forEach((line, index) => {
+    ctx.fillText(
+      line,
+      layout.innerX,
+      layout.senderStartY + index * layout.senderLineHeight,
+    );
+  });
 
-  // Message container
-  const msgTop = Math.max(cardY + 236, yCursor + 12);
-  const msgH = cardY + cardH - msgTop - 122;
-  drawRoundedRect(ctx, innerX - 18, msgTop, innerW + 36, msgH, 20);
+  // Dynamic message container
+  drawRoundedRect(
+    ctx,
+    layout.msgBoxX,
+    layout.msgBoxY,
+    layout.msgBoxW,
+    layout.msgBoxH,
+    20,
+  );
   ctx.fillStyle = "rgba(7, 4, 15, 0.62)";
   ctx.fill();
   ctx.strokeStyle = "rgba(216, 180, 254, 0.18)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Wish text
+  // Complete wish text (no line limit, no truncation)
   ctx.fillStyle = "rgba(244, 241, 251, 0.95)";
-  ctx.font = '400 34px "DM Sans", system-ui, sans-serif';
-  const wishLines = wrapCanvasText(ctx, gift.wishText, innerW - 24, 10);
-  let textY = msgTop + 68;
-  for (const line of wishLines) {
-    ctx.fillText(line, innerX + 12, textY);
-    textY += 50;
+  ctx.font = WISH_FONT;
+  for (const line of layout.wishLines) {
+    if (!line.isBlank) {
+      ctx.fillText(line.text, WISH_TEXT_X, line.baselineY);
+    }
   }
 
   // Footer: sender creation date/time
   if (sentLabel) {
     ctx.fillStyle = "rgba(214, 202, 236, 0.68)";
-    ctx.font = '400 24px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(sentLabel, innerX, cardY + cardH - 54);
+    ctx.font = FOOTER_FONT;
+    ctx.fillText(sentLabel, layout.innerX, layout.footerBaselineY);
+  }
+}
+
+async function renderWishCardPng(
+  gift: RevealedGiftData,
+  sentLabel: string,
+): Promise<RenderedWishCard | null> {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  await waitForCardFonts();
+
+  const measureCanvas = document.createElement("canvas");
+  let layout: ReturnType<typeof computeWishCardLayout>;
+  try {
+    measureCanvas.width = 1;
+    measureCanvas.height = 1;
+    const measureCtx = measureCanvas.getContext("2d");
+    if (!measureCtx) {
+      return null;
+    }
+    layout = computeWishCardLayout(measureCtx, gift.senderName, gift.wishText);
+  } finally {
+    measureCanvas.width = 0;
+    measureCanvas.height = 0;
   }
 
-  return new Promise<Blob | null>((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), "image/png");
-  });
+  const isIos =
+    typeof navigator !== "undefined" &&
+    isLikelyIosWebKit(navigator.userAgent ?? "", navigator.maxTouchPoints ?? 0);
+  const initialScale = chooseRenderScale(
+    layout.logicalWidth,
+    layout.logicalHeight,
+    { isIosWebKit: isIos, preferredScale: BASE_RENDER_SCALE },
+  );
+
+  const scaleAttempts = [initialScale];
+  for (const fallback of [1.5, 1.25, 1, 0.75, MIN_FALLBACK_RENDER_SCALE]) {
+    if (fallback < initialScale) {
+      scaleAttempts.push(fallback);
+    }
+  }
+
+  for (const scale of scaleAttempts) {
+    const widthPx = Math.round(layout.logicalWidth * scale);
+    const heightPx = Math.round(layout.logicalHeight * scale);
+    if (widthPx <= 0 || heightPx <= 0) {
+      continue;
+    }
+
+    const canvas = document.createElement("canvas");
+    try {
+      canvas.width = widthPx;
+      canvas.height = heightPx;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        continue;
+      }
+
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      paintWishCard(ctx, layout, sentLabel);
+
+      const blob = await canvasToPngBlob(canvas);
+      if (blob && blob.size > 0) {
+        return {
+          blob,
+          widthPx,
+          heightPx,
+          logicalWidth: layout.logicalWidth,
+          logicalHeight: layout.logicalHeight,
+          scale,
+          showQualityWarning: shouldShowLongWishWarning({
+            heightPx,
+            logicalHeight: layout.logicalHeight,
+            byteSize: blob.size,
+          }),
+        };
+      }
+    } catch {
+      // Retry at a lower safe scale only if the browser refuses this allocation.
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+
+  return null;
 }
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -294,6 +374,10 @@ interface CachedWishImage {
   key: string;
   blob: Blob;
   file: File;
+  widthPx: number;
+  heightPx: number;
+  scale: number;
+  showQualityWarning: boolean;
 }
 
 export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
@@ -302,6 +386,7 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const statusTimerRef = useRef<number | null>(null);
+  const prewarmTimerRef = useRef<number | null>(null);
   const activeActionRef = useRef<ImageShareTarget | "download" | null>(null);
   const cachedImageRef = useRef<CachedWishImage | null>(null);
   const cachedImagePromiseRef = useRef<{
@@ -311,6 +396,7 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
 
   const [shareOpen, setShareOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [showQualityWarning, setShowQualityWarning] = useState(false);
   const [activeAction, setActiveAction] = useState<
     ImageShareTarget | "download" | null
   >(null);
@@ -322,12 +408,21 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
     }
   };
 
+  const clearPrewarmTimer = () => {
+    if (prewarmTimerRef.current !== null) {
+      window.clearTimeout(prewarmTimerRef.current);
+      prewarmTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     setShareOpen(false);
     setShareStatus(null);
+    setShowQualityWarning(false);
     setActiveAction(null);
     activeActionRef.current = null;
     clearStatusTimer();
+    clearPrewarmTimer();
     cachedImageRef.current = null;
     cachedImagePromiseRef.current = null;
   }, [gift?.id, gift?.senderName, gift?.wishText, gift?.createdAt]);
@@ -335,6 +430,7 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
   useEffect(() => {
     return () => {
       clearStatusTimer();
+      clearPrewarmTimer();
     };
   }, []);
 
@@ -355,32 +451,50 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
     }
     let cancelled = false;
 
-    const promise = renderWishCardPng(gift, sentLabel)
-      .then((blob) => {
-        if (!blob) {
-          return null;
-        }
-        const entry: CachedWishImage = {
-          key: giftKey,
-          blob,
-          file: createWishCardFile(blob),
-        };
-        if (!cancelled) {
-          cachedImageRef.current = entry;
-        }
-        return entry;
-      })
-      .catch(() => null)
-      .finally(() => {
-        if (cachedImagePromiseRef.current?.key === giftKey) {
-          cachedImagePromiseRef.current = null;
-        }
-      });
+    // Defer pre-generation by one tick so the modal opens smoothly first.
+    prewarmTimerRef.current = window.setTimeout(() => {
+      prewarmTimerRef.current = null;
+      if (
+        cancelled ||
+        cachedImageRef.current?.key === giftKey ||
+        cachedImagePromiseRef.current?.key === giftKey
+      ) {
+        return;
+      }
 
-    cachedImagePromiseRef.current = { key: giftKey, promise };
+      const promise = renderWishCardPng(gift, sentLabel)
+        .then((rendered) => {
+          if (!rendered) {
+            return null;
+          }
+          const entry: CachedWishImage = {
+            key: giftKey,
+            blob: rendered.blob,
+            file: createWishCardFile(rendered.blob),
+            widthPx: rendered.widthPx,
+            heightPx: rendered.heightPx,
+            scale: rendered.scale,
+            showQualityWarning: rendered.showQualityWarning,
+          };
+          if (!cancelled) {
+            cachedImageRef.current = entry;
+            setShowQualityWarning(rendered.showQualityWarning);
+          }
+          return entry;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (cachedImagePromiseRef.current?.key === giftKey) {
+            cachedImagePromiseRef.current = null;
+          }
+        });
+
+      cachedImagePromiseRef.current = { key: giftKey, promise };
+    }, 0);
 
     return () => {
       cancelled = true;
+      clearPrewarmTimer();
     };
   }, [gift, giftKey, sentLabel]);
 
@@ -473,6 +587,7 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
   };
 
   const getOrCreateWishImage = async (): Promise<CachedWishImage | null> => {
+    clearPrewarmTimer();
     if (cachedImageRef.current?.key === giftKey) {
       return cachedImageRef.current;
     }
@@ -480,16 +595,21 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
       return cachedImagePromiseRef.current.promise;
     }
     const promise = renderWishCardPng(gift, sentLabel)
-      .then((blob) => {
-        if (!blob) {
+      .then((rendered) => {
+        if (!rendered) {
           return null;
         }
         const entry: CachedWishImage = {
           key: giftKey,
-          blob,
-          file: createWishCardFile(blob),
+          blob: rendered.blob,
+          file: createWishCardFile(rendered.blob),
+          widthPx: rendered.widthPx,
+          heightPx: rendered.heightPx,
+          scale: rendered.scale,
+          showQualityWarning: rendered.showQualityWarning,
         };
         cachedImageRef.current = entry;
+        setShowQualityWarning(rendered.showQualityWarning);
         return entry;
       })
       .catch(() => null)
@@ -631,6 +751,29 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
           <div id="wish-reveal-body" className="manage-modal__body">
             {gift.wishText}
           </div>
+
+          {showQualityWarning ? (
+            <div className="manage-card-warning" role="note">
+              <div className="manage-card-warning__text">
+                <p className="manage-card-warning__title">
+                  {LONG_WISH_WARNING_TITLE}
+                </p>
+                <p className="manage-card-warning__body">
+                  {LONG_WISH_WARNING_BODY}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="manage-card-warning__action"
+                disabled={isBusy}
+                onClick={() => void handleDownloadScreenshot()}
+              >
+                {activeAction === "download"
+                  ? "Saving…"
+                  : "Download original PNG"}
+              </button>
+            </div>
+          ) : null}
 
           <div className="manage-modal__footer">
             <span className="manage-modal__meta">{sentLabel}</span>
