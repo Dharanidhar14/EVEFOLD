@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GiftColor } from "@/lib/constants";
+import {
+  WISH_CARD_FILENAME,
+  createWishCardFile,
+  executeWishImageShare,
+  type ImageShareTarget,
+} from "./wishShare";
 
 export interface RevealedGiftData {
   id: string;
@@ -284,13 +290,10 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function slugifyName(name: string): string {
-  const cleaned = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 32);
-  return cleaned || "friend";
+interface CachedWishImage {
+  key: string;
+  blob: Blob;
+  file: File;
 }
 
 export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
@@ -298,22 +301,88 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+  const activeActionRef = useRef<ImageShareTarget | "download" | null>(null);
+  const cachedImageRef = useRef<CachedWishImage | null>(null);
+  const cachedImagePromiseRef = useRef<{
+    key: string;
+    promise: Promise<CachedWishImage | null>;
+  } | null>(null);
+
   const [shareOpen, setShareOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
-  const [generatingImage, setGeneratingImage] = useState(false);
-  const [canNativeShare, setCanNativeShare] = useState(false);
+  const [activeAction, setActiveAction] = useState<
+    ImageShareTarget | "download" | null
+  >(null);
+
+  const clearStatusTimer = () => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     setShareOpen(false);
     setShareStatus(null);
-  }, [gift?.id]);
+    setActiveAction(null);
+    activeActionRef.current = null;
+    clearStatusTimer();
+    cachedImageRef.current = null;
+    cachedImagePromiseRef.current = null;
+  }, [gift?.id, gift?.senderName, gift?.wishText, gift?.createdAt]);
 
   useEffect(() => {
-    setCanNativeShare(
-      typeof navigator !== "undefined" &&
-        typeof navigator.share === "function",
-    );
+    return () => {
+      clearStatusTimer();
+    };
   }, []);
+
+  const giftKey = gift
+    ? `${gift.id}\u0000${gift.senderName}\u0000${gift.wishText}\u0000${gift.createdAt}`
+    : null;
+  const sentLabel = gift ? formatSentTimestamp(gift.createdAt) : "";
+
+  useEffect(() => {
+    if (!gift || !giftKey) {
+      return;
+    }
+    if (
+      cachedImageRef.current?.key === giftKey ||
+      cachedImagePromiseRef.current?.key === giftKey
+    ) {
+      return;
+    }
+    let cancelled = false;
+
+    const promise = renderWishCardPng(gift, sentLabel)
+      .then((blob) => {
+        if (!blob) {
+          return null;
+        }
+        const entry: CachedWishImage = {
+          key: giftKey,
+          blob,
+          file: createWishCardFile(blob),
+        };
+        if (!cancelled) {
+          cachedImageRef.current = entry;
+        }
+        return entry;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (cachedImagePromiseRef.current?.key === giftKey) {
+          cachedImagePromiseRef.current = null;
+        }
+      });
+
+    cachedImagePromiseRef.current = { key: giftKey, promise };
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gift, giftKey, sentLabel]);
 
   useEffect(() => {
     if (!gift) {
@@ -390,102 +459,137 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
     };
   }, [gift, onClose, shareOpen]);
 
-  if (!gift) {
+  if (!gift || !giftKey) {
     return null;
   }
 
-  const sentLabel = formatSentTimestamp(gift.createdAt);
-  const shareText = `New Year wish from ${gift.senderName}:\n\n"${gift.wishText}"\n\n— EVEFOLD`;
-  const encodedText = encodeURIComponent(shareText);
-
-  const showTempStatus = (msg: string) => {
+  const showTempStatus = (msg: string, durationMs = 3600) => {
+    clearStatusTimer();
     setShareStatus(msg);
-    window.setTimeout(() => {
+    statusTimerRef.current = window.setTimeout(() => {
       setShareStatus((prev) => (prev === msg ? null : prev));
-    }, 3200);
+      statusTimerRef.current = null;
+    }, durationMs);
   };
 
-  const handleCopyWish = async () => {
-    try {
-      await navigator.clipboard.writeText(shareText);
-      showTempStatus("Wish copied to clipboard.");
-    } catch {
-      showTempStatus("Copy unavailable in this browser.");
+  const getOrCreateWishImage = async (): Promise<CachedWishImage | null> => {
+    if (cachedImageRef.current?.key === giftKey) {
+      return cachedImageRef.current;
+    }
+    if (cachedImagePromiseRef.current?.key === giftKey) {
+      return cachedImagePromiseRef.current.promise;
+    }
+    const promise = renderWishCardPng(gift, sentLabel)
+      .then((blob) => {
+        if (!blob) {
+          return null;
+        }
+        const entry: CachedWishImage = {
+          key: giftKey,
+          blob,
+          file: createWishCardFile(blob),
+        };
+        cachedImageRef.current = entry;
+        return entry;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (cachedImagePromiseRef.current?.key === giftKey) {
+          cachedImagePromiseRef.current = null;
+        }
+      });
+
+    cachedImagePromiseRef.current = { key: giftKey, promise };
+    return promise;
+  };
+
+  const runImageShareWithEntry = async (
+    target: ImageShareTarget,
+    entry: CachedWishImage,
+  ) => {
+    const outcome = await executeWishImageShare(
+      target,
+      entry.file,
+      entry.blob,
+      {
+        navigator: typeof navigator !== "undefined" ? navigator : null,
+        downloadBlob: triggerBlobDownload,
+      },
+    );
+
+    if (outcome.status === "shared") {
+      setShareOpen(false);
+      showTempStatus(outcome.message, 3600);
+    } else if (outcome.status === "fallback_downloaded") {
+      setShareOpen(false);
+      showTempStatus(outcome.message, 6000);
+    } else if (outcome.status === "error") {
+      showTempStatus(outcome.message, 6000);
     }
   };
 
-  const handleSaveOrShareImage = async (forInstagram = false) => {
-    if (generatingImage) return;
-    setGeneratingImage(true);
-    try {
-      const blob = await renderWishCardPng(gift, sentLabel);
-      if (!blob) {
-        showTempStatus("Could not create image card.");
-        return;
-      }
-      const filename = `evefold-wish-${slugifyName(gift.senderName)}.png`;
-      const file = new File([blob], filename, { type: "image/png" });
-
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [file] }) &&
-        typeof navigator.share === "function"
-      ) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: `Wish from ${gift.senderName}`,
-            text: shareText,
-          });
-          setShareOpen(false);
-          return;
-        } catch (err) {
-          if (err instanceof Error && err.name === "AbortError") {
-            return;
-          }
-        }
-      }
-
-      triggerBlobDownload(blob, filename);
-      if (forInstagram) {
-        try {
-          await navigator.clipboard.writeText(shareText);
-        } catch {
-          // Clipboard optional fallback
-        }
-        showTempStatus(
-          "Image saved & text copied — ready to post on Instagram.",
-        );
-      } else {
-        showTempStatus("Wish image saved.");
-      }
-    } finally {
-      setGeneratingImage(false);
-    }
-  };
-
-  const handleNativeShare = async () => {
-    if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
+  const handleShareTarget = async (target: ImageShareTarget) => {
+    if (activeActionRef.current !== null) {
       return;
     }
+    activeActionRef.current = target;
+    setActiveAction(target);
     try {
-      await navigator.share({
-        title: `Wish from ${gift.senderName}`,
-        text: shareText,
-      });
-      setShareOpen(false);
-    } catch (err) {
-      if (err instanceof Error && err.name !== "AbortError") {
-        showTempStatus("Could not open device share menu.");
+      const cached =
+        cachedImageRef.current?.key === giftKey
+          ? cachedImageRef.current
+          : null;
+      if (cached) {
+        // Call Web Share directly in the click turn to preserve user activation.
+        await runImageShareWithEntry(target, cached);
+        return;
       }
+
+      const generated = await getOrCreateWishImage();
+      if (!generated) {
+        showTempStatus(
+          "Could not generate the wish card image. Please try again.",
+          5000,
+        );
+        return;
+      }
+      await runImageShareWithEntry(target, generated);
+    } finally {
+      activeActionRef.current = null;
+      setActiveAction(null);
     }
   };
 
-  const openSocial = (url: string) => {
-    window.open(url, "_blank", "noopener,noreferrer");
-    setShareOpen(false);
+  const handleDownloadScreenshot = async () => {
+    if (activeActionRef.current !== null) {
+      return;
+    }
+    activeActionRef.current = "download";
+    setActiveAction("download");
+    try {
+      const entry =
+        cachedImageRef.current?.key === giftKey
+          ? cachedImageRef.current
+          : await getOrCreateWishImage();
+      if (!entry) {
+        showTempStatus(
+          "Could not generate the wish card image. Please try again.",
+          5000,
+        );
+        return;
+      }
+      triggerBlobDownload(entry.blob, WISH_CARD_FILENAME);
+      setShareOpen(false);
+      showTempStatus(`Saved ${WISH_CARD_FILENAME}.`, 3600);
+    } catch {
+      showTempStatus("Could not save the wish card image.", 5000);
+    } finally {
+      activeActionRef.current = null;
+      setActiveAction(null);
+    }
   };
+
+  const isBusy = activeAction !== null;
 
   return (
     <div
@@ -570,36 +674,8 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
                       type="button"
                       role="menuitem"
                       className="manage-share-item"
-                      disabled={generatingImage}
-                      onClick={() => void handleSaveOrShareImage(false)}
-                    >
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="3" width="18" height="18" rx="3" />
-                        <circle cx="8.5" cy="8.5" r="1.5" />
-                        <path d="M21 15l-5-5L5 21" />
-                      </svg>
-                      <span>
-                        {generatingImage ? "Creating card…" : "Share screenshot card"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="manage-share-item"
-                      onClick={() =>
-                        openSocial(`https://wa.me/?text=${encodedText}`)
-                      }
+                      disabled={isBusy}
+                      onClick={() => void handleShareTarget("whatsapp")}
                     >
                       <svg
                         width="16"
@@ -614,15 +690,19 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
                       >
                         <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                       </svg>
-                      <span>WhatsApp</span>
+                      <span>
+                        {activeAction === "whatsapp"
+                          ? "Preparing card…"
+                          : "WhatsApp"}
+                      </span>
                     </button>
 
                     <button
                       type="button"
                       role="menuitem"
                       className="manage-share-item"
-                      disabled={generatingImage}
-                      onClick={() => void handleSaveOrShareImage(true)}
+                      disabled={isBusy}
+                      onClick={() => void handleShareTarget("instagram")}
                     >
                       <svg
                         width="16"
@@ -639,18 +719,19 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
                         <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
                         <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
                       </svg>
-                      <span>Instagram</span>
+                      <span>
+                        {activeAction === "instagram"
+                          ? "Preparing card…"
+                          : "Instagram"}
+                      </span>
                     </button>
 
                     <button
                       type="button"
                       role="menuitem"
                       className="manage-share-item"
-                      onClick={() =>
-                        openSocial(
-                          `https://twitter.com/intent/tweet?text=${encodedText}`,
-                        )
-                      }
+                      disabled={isBusy}
+                      onClick={() => void handleDownloadScreenshot()}
                     >
                       <svg
                         width="16"
@@ -663,20 +744,23 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
                         strokeLinejoin="round"
                         aria-hidden="true"
                       >
-                        <path d="M4 4l16 16M20 4L4 20" />
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
                       </svg>
-                      <span>X</span>
+                      <span>
+                        {activeAction === "download"
+                          ? "Saving…"
+                          : "Download screenshot"}
+                      </span>
                     </button>
 
                     <button
                       type="button"
                       role="menuitem"
                       className="manage-share-item"
-                      onClick={() =>
-                        openSocial(
-                          `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodedText}`,
-                        )
-                      }
+                      disabled={isBusy}
+                      onClick={() => void handleShareTarget("more")}
                     >
                       <svg
                         width="16"
@@ -689,59 +773,15 @@ export function WishRevealModal({ gift, onClose }: WishRevealModalProps) {
                         strokeLinejoin="round"
                         aria-hidden="true"
                       >
-                        <line x1="22" y1="2" x2="11" y2="13" />
-                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                        <polyline points="16 6 12 2 8 6" />
+                        <line x1="12" y1="2" x2="12" y2="15" />
                       </svg>
-                      <span>Telegram</span>
-                    </button>
-
-                    {canNativeShare ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="manage-share-item"
-                        onClick={() => void handleNativeShare()}
-                      >
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.9"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                          <polyline points="16 6 12 2 8 6" />
-                          <line x1="12" y1="2" x2="12" y2="15" />
-                        </svg>
-                        <span>More apps…</span>
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="manage-share-item manage-share-item--divider"
-                      onClick={() => void handleCopyWish()}
-                    >
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="9" y="9" width="13" height="13" rx="2.5" />
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                      </svg>
-                      <span>Copy wish text</span>
+                      <span>
+                        {activeAction === "more"
+                          ? "Preparing card…"
+                          : "More apps"}
+                      </span>
                     </button>
                   </div>
                 ) : null}
